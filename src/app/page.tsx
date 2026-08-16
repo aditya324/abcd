@@ -1,14 +1,14 @@
 import { AssistantProvider } from "@/components/AssistantProvider";
 import { FlowProvider } from "@/components/FlowProvider";
-import { MobileShell } from "@/components/MobileShell";
 import { NavigationProvider } from "@/components/NavigationProvider";
+import { SimpleApp } from "@/components/SimpleApp";
 
 export default function Home() {
   return (
     <FlowProvider>
       <NavigationProvider>
         <AssistantProvider>
-          <MobileShell />
+          <SimpleApp />
         </AssistantProvider>
       </NavigationProvider>
     </FlowProvider>

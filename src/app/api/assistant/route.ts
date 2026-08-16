@@ -85,7 +85,7 @@ function buildLocalStructured(
   const writingIntents = new Set(["email", "write", "polish", "list", "summarize"]);
   if (writingIntents.has(intent) && targetApp) {
     return {
-      message: `Done — I drafted this into ${targetApp === "gmail" ? "Gmail" : targetApp}. Open the Dictate tab to edit or keep talking to refine it.`,
+      message: `Done — here’s your draft for ${targetApp === "gmail" ? "Email" : targetApp === "whatsapp" ? "Message" : targetApp === "docs" ? "Doc" : "Notes"}. Tap a button below to save it.`,
       draft: refinedText,
       targetApp,
     };
@@ -166,7 +166,7 @@ Rules:
 - If user asks to write/draft an email or mail → targetApp=gmail and put the full email body in draft.
 - Notion/notes → notion. Google Docs/document → docs. WhatsApp/message/text → whatsapp. Code → cursor.
 - draft must be clean, sendable text with no commentary.
-- message should say you placed it in that app when draft is set.`,
+- message should briefly confirm the draft is ready when draft is set. Do not mention tabs.`,
           },
           ...history.map((turn) => ({
             role: turn.role,
@@ -227,7 +227,7 @@ Rules:
         structured.draft = refined.text;
         structured.targetApp =
           structured.targetApp || inferTargetApp(message, intent);
-        structured.message = `I drafted this into ${structured.targetApp}. Check the Dictate tab.`;
+        structured.message = `Here’s your draft. Tap Email, Notes, Message, or Doc below to save it.`;
       }
     }
 

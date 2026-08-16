@@ -45,7 +45,7 @@ function welcomeMessages(): AssistantMessage[] {
       id: "welcome",
       role: "assistant",
       content:
-        "Hi — I’m Flow.\nAsk me to write an email, Notion note, WhatsApp message, or Google Doc — I’ll put the draft into that app’s field automatically.\nYou can also open Dictate and speak straight into any app.",
+        "Hi — I’m Flow.\n1) Speak or type what you need\n2) I’ll clean it up\n3) Tap Email, Notes, Message, or Doc to save it",
       createdAt: 0,
     },
   ];
@@ -65,7 +65,7 @@ function loadMessages(): AssistantMessage[] {
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { writeToApp } = useFlow();
-  const { setTab, setFlash } = useNavigation();
+  const { setFlash } = useNavigation();
   const [messages, setMessages] = useState<AssistantMessage[]>(welcomeMessages);
   const [busy, setBusy] = useState(false);
   const [provider, setProvider] = useState<string | null>(null);
@@ -85,11 +85,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const insertDraftIntoApp = useCallback(
     (draft: string, app: AppTarget) => {
       writeToApp(app, draft, "replace");
-      setTab("dictate");
-      setFlash(`Draft inserted into ${APP_META[app].label}`);
-      window.setTimeout(() => setFlash(null), 3500);
+      setFlash(`Saved to ${APP_META[app].label}`);
+      window.setTimeout(() => setFlash(null), 2500);
     },
-    [writeToApp, setTab, setFlash],
+    [writeToApp, setFlash],
   );
 
   const clearChat = useCallback(() => {
@@ -183,10 +182,6 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           }
           return [...next, assistantMessage];
         });
-
-        if (draft && targetApp) {
-          insertDraftIntoApp(draft, targetApp);
-        }
       } catch (error) {
         const msg =
           error instanceof Error ? error.message : "Something went wrong";
@@ -204,7 +199,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         setBusy(false);
       }
     },
-    [messages, insertDraftIntoApp],
+    [messages],
   );
 
   const value = useMemo(
