@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import { FLOW_LANGUAGES, LANGUAGE_COUNT } from "@/lib/languages";
 import type { RefineTag } from "@/lib/refine";
 
 type FlowBarProps = {
@@ -12,22 +13,14 @@ type FlowBarProps = {
   tags: RefineTag[];
   language: string;
   whisperMode: boolean;
+  activeAppLabel: string;
   onToggleListen: () => void;
   onLanguageChange: (lang: string) => void;
   onWhisperToggle: () => void;
-  onOpenPanel: (panel: "dictionary" | "snippets" | "styles" | "team" | "settings") => void;
+  onOpenPanel: (
+    panel: "dictionary" | "snippets" | "styles" | "team" | "settings",
+  ) => void;
 };
-
-const languages = [
-  { code: "en-US", label: "English" },
-  { code: "es-ES", label: "Español" },
-  { code: "hi-IN", label: "हिन्दी" },
-  { code: "zh-CN", label: "中文" },
-  { code: "ko-KR", label: "한국어" },
-  { code: "ar-SA", label: "العربية" },
-  { code: "fr-FR", label: "Français" },
-  { code: "de-DE", label: "Deutsch" },
-];
 
 export function FlowBar({
   listening,
@@ -37,6 +30,7 @@ export function FlowBar({
   tags,
   language,
   whisperMode,
+  activeAppLabel,
   onToggleListen,
   onLanguageChange,
   onWhisperToggle,
@@ -47,21 +41,29 @@ export function FlowBar({
   useEffect(() => {
     if (!tags.length) return;
     setVisibleTags(tags);
-    const timer = window.setTimeout(() => setVisibleTags([]), 2800);
+    const timer = window.setTimeout(() => setVisibleTags([]), 3200);
     return () => window.clearTimeout(timer);
   }, [tags]);
 
   const status = useMemo(() => {
-    if (!supported) return "Browser speech unsupported — paste demo text below";
+    if (!supported) return "Browser speech unsupported — use feature demos below";
     if (error) return error;
-    if (listening && whisperMode) return "Listening quietly…";
-    if (listening) return interim || "Listening…";
-    return "Hold mic or press ⌘ + Shift + Space";
-  }, [supported, error, listening, whisperMode, interim]);
+    if (listening && whisperMode) {
+      return interim
+        ? `Whisper · ${activeAppLabel}: ${interim}`
+        : `Whisper mode in ${activeAppLabel} — speak softly`;
+    }
+    if (listening) {
+      return interim
+        ? `Editing in ${activeAppLabel}: ${interim}`
+        : `Listening in ${activeAppLabel}…`;
+    }
+    return `Flow into ${activeAppLabel} · ⌘/Ctrl + Shift + Space`;
+  }, [supported, error, listening, whisperMode, interim, activeAppLabel]);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-3xl">
+      <div className="pointer-events-auto w-full max-w-4xl">
         {visibleTags.length > 0 && (
           <div className="mb-3 flex flex-wrap justify-center gap-2">
             {visibleTags.map((tag) => (
@@ -77,7 +79,11 @@ export function FlowBar({
 
         <div
           className={`flex items-center gap-3 rounded-[1.75rem] border-2 border-vast bg-lumen/95 px-3 py-3 shadow-[0_20px_60px_rgba(26,26,26,0.18)] backdrop-blur-md transition ${
-            listening ? "ring-4 ring-glow/40" : ""
+            listening
+              ? whisperMode
+                ? "ring-4 ring-fathom/35"
+                : "ring-4 ring-glow/40"
+              : ""
           }`}
         >
           <button
@@ -86,7 +92,9 @@ export function FlowBar({
             aria-pressed={listening}
             className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-vast transition ${
               listening
-                ? "animate-soft-pulse bg-flare text-lumen"
+                ? whisperMode
+                  ? "animate-soft-pulse bg-fathom text-lumen"
+                  : "animate-soft-pulse bg-flare text-lumen"
                 : "bg-dawn hover:bg-glow"
             }`}
           >
@@ -94,7 +102,7 @@ export function FlowBar({
           </button>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Image
                 src="/assets/navbar_logo.svg"
                 alt="Wispr Flow"
@@ -104,29 +112,38 @@ export function FlowBar({
               />
               {listening && (
                 <span className="rounded-full bg-flare/15 px-2 py-0.5 font-body text-[0.65rem] font-bold uppercase tracking-wide text-flare">
-                  Live
+                  {whisperMode ? "Whisper" : "Live"}
                 </span>
               )}
+              <span className="rounded-full bg-vast/5 px-2 py-0.5 font-body text-[0.65rem] font-semibold text-vast/60">
+                → {activeAppLabel}
+              </span>
             </div>
             <p className="mt-1 truncate font-body text-sm text-vast/70">{status}</p>
           </div>
 
-          <select
-            value={language}
-            onChange={(e) => onLanguageChange(e.target.value)}
-            className="hidden rounded-xl border-2 border-vast/15 bg-transparent px-2 py-2 font-body text-sm font-medium outline-none sm:block"
-            aria-label="Language"
-          >
-            {languages.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.label}
-              </option>
-            ))}
-          </select>
+          <div className="hidden flex-col items-end sm:flex">
+            <select
+              value={language}
+              onChange={(e) => onLanguageChange(e.target.value)}
+              className="max-w-[9.5rem] rounded-xl border-2 border-vast/15 bg-transparent px-2 py-2 font-body text-sm font-medium outline-none"
+              aria-label="Language"
+            >
+              {FLOW_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+            <span className="mt-0.5 font-body text-[0.65rem] text-vast/45">
+              {LANGUAGE_COUNT}+ languages
+            </span>
+          </div>
 
           <button
             type="button"
             onClick={onWhisperToggle}
+            title="Dictate quietly in shared spaces"
             className={`hidden rounded-xl border-2 px-3 py-2 font-body text-xs font-bold uppercase tracking-wide transition md:inline-flex ${
               whisperMode
                 ? "border-fathom bg-fathom text-lumen"
@@ -139,9 +156,9 @@ export function FlowBar({
           <div className="flex items-center gap-1">
             {(
               [
-                ["dictionary", "Aa"],
-                ["snippets", "⌘"],
-                ["styles", "Aa·"],
+                ["dictionary", "Names"],
+                ["snippets", "Snips"],
+                ["styles", "Tone"],
                 ["team", "Team"],
                 ["settings", "···"],
               ] as const

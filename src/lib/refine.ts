@@ -1,4 +1,5 @@
 import type { DictionaryEntry, Snippet, WritingStyle } from "./storage";
+import { spellNamesRight } from "./names";
 
 export type RefineTag =
   | "Filler identified"
@@ -6,19 +7,24 @@ export type RefineTag =
   | "Repetition identified"
   | "List formatted"
   | "Punctuation added"
+  | "Spoken punctuation"
   | "Snippet expanded"
   | "Dictionary applied"
+  | "Name corrected"
   | "Style applied"
-  | "Syntax awareness";
+  | "Syntax awareness"
+  | "Whisper cleanup";
 
 export type RefineResult = {
   text: string;
   tags: RefineTag[];
   raw: string;
+  learnedNames: Array<{ from: string; to: string }>;
 };
 
+/** Fillers only — keep "actually" out so backtrack can use it first. */
 const FILLERS =
-  /\b(um+|uh+|erm+|like,?|you know,?|basically,?|actually,?|so yeah,?|kind of,?|sort of,?|i think to like)\b/gi;
+  /\b(um+|uh+|erm+|hmm+|ah+|eh+|you know,?|basically,?|so yeah,?|kind of,?|sort of,?|i mean,?|i think to like|like,?)\b/gi;
 
 type RefineOptions = {
   removeFillers?: boolean;
@@ -29,6 +35,8 @@ type RefineOptions = {
   dictionary?: DictionaryEntry[];
   snippets?: Snippet[];
   syntaxAware?: boolean;
+  whisperMode?: boolean;
+  contextText?: string;
 };
 
 function escapeRegExp(value: string) {
@@ -42,7 +50,6 @@ function cleanupSpaces(text: string) {
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/([.!?])([A-Za-z])/g, (full, punct: string, letter: string, offset: number, source: string) => {
-      // Keep file extensions intact: page.tsx, app.js
       const before = source.slice(Math.max(0, offset - 24), offset + full.length + 8);
       if (/\.\w{1,5}$/i.test(source.slice(0, offset + 1) + letter) || /\w\.\w/.test(before)) {
         return full;
@@ -53,38 +60,81 @@ function cleanupSpaces(text: string) {
     .trim();
 }
 
+/** Dictate marks like “comma” or “question mark”. */
+function applySpokenPunctuation(text: string): { text: string; hit: boolean } {
+  let hit = false;
+  let next = text;
+
+  const replacements: Array<[RegExp, string]> = [
+    [/\bquestion mark\b/gi, "?"],
+    [/\bexclamation (?:mark|point)\b/gi, "!"],
+    [/\bfull stop\b/gi, "."],
+    [/\bperiod\b/gi, "."],
+    [/\bcomma\b/gi, ","],
+    [/\bcolon\b/gi, ":"],
+    [/\bsemicolon\b/gi, ";"],
+    [/\bnew(?:\s|-)?line\b/gi, "\n"],
+    [/\bnext line\b/gi, "\n"],
+    [/\bopen quote\b/gi, "“"],
+    [/\bclose quote\b/gi, "”"],
+    [/\bquote\b/gi, '"'],
+    [/\bdash\b/gi, "—"],
+    [/\bellipsis\b/gi, "…"],
+  ];
+
+  for (const [pattern, value] of replacements) {
+    if (pattern.test(next)) {
+      hit = true;
+      next = next.replace(pattern, value);
+    }
+  }
+
+  // Tidy spaces around inserted punctuation
+  next = next
+    .replace(/\s+([,?!.:;…])/g, "$1")
+    .replace(/([“"])\s+/g, "$1")
+    .replace(/\s+([”"])/g, "$1");
+
+  return { text: next, hit };
+}
+
 function applyBacktrack(text: string): { text: string; hit: boolean } {
   let hit = false;
   let next = text;
 
-  // Classic Wispr demo: ramble about launch slipping
   const launchDemo =
     /hey so[\s\S]*?tell the team[\s\S]*?launch[\s\S]*?(?:slip|slipping)[\s\S]*?(?:following\s+|to\s+)?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[\s\S]*?legal[\s\S]*?terms page[\s\S]*?(?:timeline|real timeline)[\s\S]*?(end of day \w+)/i;
   if (launchDemo.test(next)) {
     const match = next.match(launchDemo);
-    // Prefer "following <day>" when present (e.g. "not Friday the following Monday")
     const followingDay = next.match(
       /\bfollowing\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i,
     )?.[1];
     const day = followingDay ?? match?.[1] ?? "Monday";
     const when = match?.[2] ?? "end of day Thursday";
-    hit = true;
     return {
       text: `Can you let the team know the launch is slipping to ${day}? We're still waiting on legal to sign off on the new terms page. We'll have a firm timeline by ${when}.`,
-      hit,
+      hit: true,
     };
   }
 
-  // "meet at 2… actually 3"
+  // “Let’s meet at 2… actually 3”
   next = next.replace(
-    /\b(?:let'?s\s+)?meet(?:ing)?\s+at\s+\d+(?:\s*(?:am|pm))?[^.!?]*?\bactually\s+(\d+(?:\s*(?:am|pm))?)/gi,
+    /\b(?:let'?s\s+)?meet(?:ing)?\s+at\s+\d+(?:\s*(?:o'?clock|am|pm))?[^.!?]*?\b(?:actually|no wait|i mean|scratch that)\s+(\d+(?:\s*(?:o'?clock|am|pm))?)/gi,
     (_m, time: string) => {
       hit = true;
       return `Let's meet at ${time}`;
     },
   );
 
-  // "wait can you actually wait can you X" → "can you X"
+  // Generic “<phrase> actually/i mean/scratch that <correction>”
+  next = next.replace(
+    /\b([A-Za-z0-9'’:-]{1,24}(?:\s+[A-Za-z0-9'’:-]{1,24}){0,4})\s+(?:actually|i mean|no wait|scratch that)\s+([A-Za-z0-9'’:-]{1,40}(?:\s+[A-Za-z0-9'’:-]{1,24}){0,4})\b/gi,
+    (_m, _old: string, correction: string) => {
+      hit = true;
+      return correction;
+    },
+  );
+
   next = next.replace(
     /\b(?:hey\s+)?(?:so\s+)?(?:um+\s+)?can you actually wait\s+can you\b/gi,
     () => {
@@ -93,7 +143,6 @@ function applyBacktrack(text: string): { text: string; hit: boolean } {
     },
   );
 
-  // "not Friday the following Monday"
   next = next.replace(
     /\bnot\s+\w+(?:\s+\w+)?\s+(?:the\s+)?following\s+(\w+)/gi,
     (_m, keep: string) => {
@@ -102,7 +151,6 @@ function applyBacktrack(text: string): { text: string; hit: boolean } {
     },
   );
 
-  // "sorry end of week sorry end of day Thursday"
   next = next.replace(
     /\bsorry[, ]+(?:end of week[, ]+)?(?:sorry[, ]+)?(end of day \w+)/gi,
     (_m, keep: string) => {
@@ -116,13 +164,10 @@ function applyBacktrack(text: string): { text: string; hit: boolean } {
     return "by";
   });
 
-  next = next.replace(
-    /\b(?:gonna|going to) slip\b/gi,
-    () => {
-      hit = true;
-      return "is slipping";
-    },
-  );
+  next = next.replace(/\b(?:gonna|going to) slip\b/gi, () => {
+    hit = true;
+    return "is slipping";
+  });
 
   return { text: next, hit };
 }
@@ -132,12 +177,41 @@ function removeRepetitions(text: string): { text: string; hit: boolean } {
   return { text: next, hit: next !== text };
 }
 
-function formatLists(text: string): { text: string; hit: boolean } {
-  if (!/\b1[\.):]\s+\w+/.test(text)) return { text, hit: false };
+const NUMBER_WORDS: Record<string, string> = {
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
+};
 
-  const next = text.replace(
+function formatLists(text: string): { text: string; hit: boolean } {
+  let next = text;
+  let hit = false;
+
+  // "number one apples number two bananas"
+  const wordList = next.replace(
+    /\bnumber\s+(one|two|three|four|five|six|seven|eight|nine|ten)\s+/gi,
+    (_m, word: string) => {
+      hit = true;
+      return `${NUMBER_WORDS[word.toLowerCase()]}. `;
+    },
+  );
+  next = wordList;
+
+  if (!/\b1[\.):]\s+\w+/.test(next) && !/\b1\.\s+\w+/.test(next)) {
+    return { text: next, hit };
+  }
+
+  const formatted = next.replace(
     /(?:^|[.!?]\s+|:\s*)([^:;]*?)(\b1[\.):]\s+.+)$/gim,
     (_full, lead: string, listPart: string) => {
+      hit = true;
       const items = listPart
         .split(/\s*(?=\b\d+[\.):]\s+)/)
         .map((item) => item.trim())
@@ -148,7 +222,7 @@ function formatLists(text: string): { text: string; hit: boolean } {
     },
   );
 
-  return { text: next, hit: next !== text };
+  return { text: formatted, hit: hit || formatted !== next };
 }
 
 function applyDictionary(
@@ -215,21 +289,16 @@ function autoPunctuate(text: string): { text: string; hit: boolean } {
   const before = next;
   if (!next) return { text: next, hit: false };
 
-  // Already multi-sentence polished output
-  if (/[.!?].+[.!?]$/.test(next)) {
+  if (/[.!?].+[.!?]$/.test(next) || next.includes("\n")) {
     next = next.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p1: string, p2: string) => p1 + p2.toUpperCase());
     return { text: next, hit: next !== before };
   }
 
-  next = next.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p1: string, p2: string) => {
-    return p1 + p2.toUpperCase();
-  });
+  next = next.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p1: string, p2: string) => p1 + p2.toUpperCase());
   if (/^[a-z]/.test(next)) next = next[0].toUpperCase() + next.slice(1);
 
   if (
-    /^(can|could|would|will|what|when|where|why|how|is|are|do|does|did)\b/i.test(
-      next,
-    ) &&
+    /^(can|could|would|will|what|when|where|why|how|is|are|do|does|did)\b/i.test(next) &&
     !/[.!?]$/.test(next)
   ) {
     next += "?";
@@ -262,14 +331,31 @@ function applySyntaxAwareness(text: string): { text: string; hit: boolean } {
   return { text: next, hit };
 }
 
+/** Whisper mode: strip breath artifacts and soft hesitations common in quiet speech. */
+function applyWhisperCleanup(text: string): { text: string; hit: boolean } {
+  const next = text
+    .replace(/\b(breath|sigh|whisper|quietly)\b/gi, " ")
+    .replace(/\.{2,}/g, "…")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { text: next, hit: next !== text.trim() };
+}
+
 export function refineSpeech(
   rawInput: string,
   options: RefineOptions = {},
 ): RefineResult {
   const tags: RefineTag[] = [];
+  const learnedNames: Array<{ from: string; to: string }> = [];
   let text = rawInput.trim();
   const raw = text;
-  if (!text) return { text: "", tags, raw };
+  if (!text) return { text: "", tags, raw, learnedNames };
+
+  {
+    const result = applySpokenPunctuation(text);
+    text = result.text;
+    if (result.hit) tags.push("Spoken punctuation");
+  }
 
   if (options.snippets?.length) {
     const result = expandSnippets(text, options.snippets);
@@ -297,6 +383,12 @@ export function refineSpeech(
     }
   }
 
+  if (options.whisperMode) {
+    const result = applyWhisperCleanup(text);
+    text = result.text;
+    if (result.hit) tags.push("Whisper cleanup");
+  }
+
   if (options.numberedLists !== false) {
     const result = formatLists(text);
     text = result.text;
@@ -307,6 +399,19 @@ export function refineSpeech(
     const result = applyDictionary(text, options.dictionary);
     text = result.text;
     if (result.hit) tags.push("Dictionary applied");
+  }
+
+  {
+    const result = spellNamesRight(
+      text,
+      options.dictionary ?? [],
+      options.contextText ?? "",
+    );
+    text = result.text;
+    if (result.hit) {
+      tags.push("Name corrected");
+      learnedNames.push(...result.learned);
+    }
   }
 
   if (options.syntaxAware) {
@@ -332,5 +437,5 @@ export function refineSpeech(
   }
 
   text = cleanupSpaces(text);
-  return { text, tags: [...new Set(tags)], raw };
+  return { text, tags: [...new Set(tags)], raw, learnedNames };
 }

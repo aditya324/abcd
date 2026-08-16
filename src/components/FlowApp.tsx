@@ -3,59 +3,71 @@
 import { useCallback, useEffect, useState } from "react";
 import { refineSpeech, type RefineTag } from "@/lib/refine";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { APP_META } from "@/lib/storage";
 import { FlowBar } from "./FlowBar";
 import { useFlow } from "./FlowProvider";
 import { SidePanel, type PanelId } from "./SidePanel";
-import { Workspace, type AppTarget } from "./Workspace";
-
-const DEMO_SPEECH =
-  "Hey so um can you actually wait can you tell the team that the the launch is gonna slip I think to like not Friday the following Monday because we're still waiting on uh legal to sign off on the the new terms page and uh yeah just let them know we'll have a real timeline by by end of week sorry end of day Thursday";
+import { Workspace } from "./Workspace";
 
 export function FlowApp() {
-  const { dictionary, snippets, settings, updateSettings, bumpWordCount } =
-    useFlow();
-  const [activeApp, setActiveApp] = useState<AppTarget>("notes");
-  const [text, setText] = useState("");
-  const [rawText, setRawText] = useState("");
+  const {
+    dictionary,
+    snippets,
+    settings,
+    updateSettings,
+    bumpWordCount,
+    activeApp,
+    documents,
+    appendToActiveApp,
+    learnNameCorrection,
+  } = useFlow();
   const [interim, setInterim] = useState("");
   const [tags, setTags] = useState<RefineTag[]>([]);
   const [panel, setPanel] = useState<PanelId>(null);
 
-  const appendPolished = useCallback(
+  const processSpeech = useCallback(
     (rawChunk: string) => {
+      const contextText = documents[activeApp]?.text ?? "";
       const result = refineSpeech(rawChunk, {
         removeFillers: settings.removeFillers,
-        autoPunctuation: settings.autoPunctuation && activeApp !== "code",
+        autoPunctuation: settings.autoPunctuation && activeApp !== "cursor",
         numberedLists: settings.numberedLists,
         backtrack: settings.backtrack,
         style: settings.style,
         dictionary,
         snippets,
-        syntaxAware: settings.syntaxAware && activeApp === "code",
+        syntaxAware: settings.syntaxAware && activeApp === "cursor",
+        whisperMode: settings.whisperMode,
+        contextText,
       });
 
-      setRawText((prev) => (prev ? `${prev} ${result.raw}` : result.raw));
-      setText((prev) => {
-        if (!prev) return result.text;
-        if (result.text.includes("\n")) return `${prev}\n${result.text}`;
-        return `${prev} ${result.text}`.replace(/\s+/g, " ").replace(/\s+([.!?])/g, "$1");
-      });
+      appendToActiveApp(result.text, result.raw);
       setTags(result.tags);
       bumpWordCount(result.text.split(/\s+/).filter(Boolean).length);
       setInterim("");
+
+      if (settings.autoLearnNames) {
+        for (const learned of result.learnedNames) {
+          learnNameCorrection(learned.from, learned.to);
+        }
+      }
     },
     [
+      documents,
+      activeApp,
       settings,
       dictionary,
       snippets,
-      activeApp,
+      appendToActiveApp,
       bumpWordCount,
+      learnNameCorrection,
     ],
   );
 
   const { supported, listening, error, start, stop } = useSpeechRecognition({
     lang: settings.language,
-    onFinal: appendPolished,
+    whisperMode: settings.whisperMode,
+    onFinal: processSpeech,
     onInterim: setInterim,
   });
 
@@ -80,10 +92,6 @@ export function FlowApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleListen]);
 
-  function runDemo() {
-    appendPolished(DEMO_SPEECH);
-  }
-
   return (
     <div className="relative flex min-h-screen flex-col bg-lumen text-vast">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(240,215,255,0.55),_transparent_45%),radial-gradient(ellipse_at_bottom_right,_rgba(255,169,70,0.2),_transparent_40%)]" />
@@ -96,7 +104,7 @@ export function FlowApp() {
           <div>
             <p className="font-body text-sm font-bold">Wispr Flow clone</p>
             <p className="font-body text-xs text-vast/55">
-              Speak · Refine · Personalize · Collaborate · Build
+              Speak anywhere · Edit live · Adapt to you
             </p>
           </div>
         </div>
@@ -110,14 +118,7 @@ export function FlowApp() {
       </header>
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        <Workspace
-          activeApp={activeApp}
-          onAppChange={setActiveApp}
-          value={text}
-          rawValue={rawText}
-          onChange={setText}
-          onDemoDictate={runDemo}
-        />
+        <Workspace onDemo={processSpeech} />
       </div>
 
       <FlowBar
@@ -128,6 +129,7 @@ export function FlowApp() {
         tags={tags}
         language={settings.language}
         whisperMode={settings.whisperMode}
+        activeAppLabel={APP_META[activeApp].label}
         onToggleListen={toggleListen}
         onLanguageChange={(language) => updateSettings({ language })}
         onWhisperToggle={() =>

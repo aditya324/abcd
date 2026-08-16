@@ -89,9 +89,14 @@ function DictionaryPanel() {
                 {entry.word}
                 {entry.replacement ? ` → ${entry.replacement}` : ""}
               </p>
-              {entry.shared && (
-                <p className="font-body text-xs text-fathom">Shared with team</p>
-              )}
+                  <div className="mt-0.5 flex flex-wrap gap-2">
+                {entry.shared && (
+                  <p className="font-body text-xs text-fathom">Shared with team</p>
+                )}
+                {entry.learned && (
+                  <p className="font-body text-xs text-glow">Learned automatically</p>
+                )}
+              </div>
             </div>
             <button
               type="button"
@@ -197,7 +202,8 @@ function StylesPanel() {
   return (
     <div className="space-y-4">
       <p className="font-body text-sm text-vast/70">
-        Let Flow shape your tone based on where you’re writing.
+        Let Flow shape your tone based on where you’re writing. With adapt-per-app
+        on, switching Notion / Gmail / WhatsApp updates tone automatically.
       </p>
       {styles.map((style) => {
         const active = settings.style === style.id;
@@ -346,6 +352,16 @@ function SettingsPanel() {
       key: "whisperMode",
       label: "Whisper mode",
       description: "Optimized for quiet shared spaces.",
+    },
+    {
+      key: "autoLearnNames",
+      label: "Spell names right",
+      description: "Auto-learn uncommon name spellings from context.",
+    },
+    {
+      key: "adaptStylePerApp",
+      label: "Adapt tone per app",
+      description: "Formal in Gmail/Docs, casual in WhatsApp, etc.",
     },
     {
       key: "privacyMode",

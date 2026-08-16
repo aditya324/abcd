@@ -6,6 +6,7 @@ type SpeechRecognitionLike = {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
+  maxAlternatives?: number;
   start: () => void;
   stop: () => void;
   abort: () => void;
@@ -18,7 +19,9 @@ type SpeechRecognitionEventLike = {
   resultIndex: number;
   results: ArrayLike<{
     isFinal: boolean;
-    0: { transcript: string };
+    length: number;
+    0: { transcript: string; confidence?: number };
+    [index: number]: { transcript: string; confidence?: number };
   }>;
 };
 
@@ -31,12 +34,14 @@ declare global {
 
 type UseSpeechOptions = {
   lang: string;
+  whisperMode?: boolean;
   onFinal: (transcript: string) => void;
   onInterim?: (transcript: string) => void;
 };
 
 export function useSpeechRecognition({
   lang,
+  whisperMode = false,
   onFinal,
   onInterim,
 }: UseSpeechOptions) {
@@ -47,11 +52,13 @@ export function useSpeechRecognition({
   const shouldListenRef = useRef(false);
   const onFinalRef = useRef(onFinal);
   const onInterimRef = useRef(onInterim);
+  const whisperRef = useRef(whisperMode);
 
   useEffect(() => {
     onFinalRef.current = onFinal;
     onInterimRef.current = onInterim;
-  }, [onFinal, onInterim]);
+    whisperRef.current = whisperMode;
+  }, [onFinal, onInterim, whisperMode]);
 
   useEffect(() => {
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -86,15 +93,23 @@ export function useSpeechRecognition({
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = lang;
+    // Whisper mode: keep more alternatives so quiet/soft speech still lands
+    recognition.maxAlternatives = whisperRef.current ? 3 : 1;
 
     recognition.onresult = (event) => {
       let interim = "";
       let finalChunk = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i];
-        const transcript = result[0].transcript;
-        if (result.isFinal) finalChunk += `${transcript} `;
-        else interim += transcript;
+        let best = result[0];
+        if (whisperRef.current && result.length > 1) {
+          for (let a = 1; a < result.length; a += 1) {
+            const alt = result[a];
+            if ((alt.confidence ?? 0) > (best.confidence ?? 0)) best = alt;
+          }
+        }
+        if (result.isFinal) finalChunk += `${best.transcript} `;
+        else interim += best.transcript;
       }
       if (interim) onInterimRef.current?.(interim.trim());
       if (finalChunk.trim()) onFinalRef.current(finalChunk.trim());
@@ -107,7 +122,9 @@ export function useSpeechRecognition({
         setListening(false);
         return;
       }
+      // In whisper mode, keep listening through no-speech gaps
       if (event.error === "no-speech") return;
+      if (event.error === "aborted") return;
       setError(event.error);
     };
 
@@ -133,6 +150,15 @@ export function useSpeechRecognition({
       setListening(false);
     }
   }, [lang]);
+
+  // Restart recognition when language or whisper mode changes while live
+  useEffect(() => {
+    if (!listening) return;
+    stop();
+    const timer = window.setTimeout(() => start(), 120);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, whisperMode]);
 
   useEffect(() => {
     return () => {
