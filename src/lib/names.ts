@@ -1,6 +1,6 @@
 import type { DictionaryEntry } from "./storage";
 
-/** Common ASR misspellings → preferred spellings */
+/** Common ASR misspellings → preferred spellings (lowercase keys). */
 export const NAME_VARIANTS: Record<string, string> = {
   cheyene: "Cheyenne",
   cheyenne: "Cheyenne",
@@ -9,21 +9,31 @@ export const NAME_VARIANTS: Record<string, string> = {
   adithya: "Aditya",
   adithia: "Aditya",
   dillon: "Dillon",
-  dylan: "Dylan",
   wispr: "Wispr",
-  whisper: "Wispr",
+  whisperflow: "Wispr Flow",
   supabase: "Supabase",
   superbase: "Supabase",
   vercel: "Vercel",
   versel: "Vercel",
   cloudflare: "Cloudflare",
   cloudflair: "Cloudflare",
-  notion: "Notion",
-  gmail: "Gmail",
-  whatsapp: "WhatsApp",
-  whats: "WhatsApp",
-  cursor: "Cursor",
 };
+
+/** Never rewrite these common words via fuzzy name matching. */
+const STOP_WORDS = new Set(
+  `
+a an the and or but if to of in on for with about into over after before from by
+as at be is are was were been being am do does did have has had having
+i you he she it we they me him her us them my your his its our their
+this that these those what when where why how who whom which
+can could would should will shall may might must
+not no yes ok okay just like so than then there here
+write draft email mail message note notes document doc docs code team project
+delay delays late later today tomorrow yesterday standup meeting call remind
+polish clean fix please thanks thank hello hi hey
+notion gmail whatsapp cursor google
+`.split(/\s+/).filter(Boolean),
+);
 
 function levenshtein(a: string, b: string): number {
   const m = a.length;
@@ -48,14 +58,14 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Extract likely proper names already present in the document for context. */
 export function extractContextNames(documentText: string): string[] {
-  const matches = documentText.match(/\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)?\b/g) ?? [];
+  const matches = documentText.match(/\b[A-Z][a-z]{2,}(?:\s[A-Z][a-z]+)?\b/g) ?? [];
   return [...new Set(matches)];
 }
 
 /**
  * Spell uncommon names using dictionary + known variants + surrounding document context.
+ * Avoids rewriting ordinary English words (e.g. email ↛ Gmail).
  */
 export function spellNamesRight(
   text: string,
@@ -67,26 +77,23 @@ export function spellNamesRight(
   const learned: Array<{ from: string; to: string }> = [];
   const contextNames = extractContextNames(contextText);
 
-  // 1) Explicit dictionary replacements
+  // 1) Explicit dictionary replacements only
   for (const entry of dictionary) {
-    const preferred = entry.replacement || entry.word;
-    const sources = [entry.word, entry.replacement].filter(Boolean) as string[];
-    for (const source of sources) {
-      if (!source) continue;
-      const pattern = new RegExp(`\\b${escapeRegExp(source)}\\b`, "gi");
-      const replaced = next.replace(pattern, (match) => {
-        if (match === preferred) return match;
-        hit = true;
-        learned.push({ from: match, to: preferred });
-        return preferred;
-      });
-      next = replaced;
-    }
+    if (!entry.replacement || entry.replacement === entry.word) continue;
+    const pattern = new RegExp(`\\b${escapeRegExp(entry.word)}\\b`, "gi");
+    const replaced = next.replace(pattern, (match) => {
+      if (match.toLowerCase() === entry.replacement!.toLowerCase()) return match;
+      hit = true;
+      learned.push({ from: match, to: entry.replacement! });
+      return entry.replacement!;
+    });
+    next = replaced;
   }
 
-  // 2) Known variant map
+  // 2) Known variant map (exact keys only)
   next = next.replace(/\b[A-Za-z][A-Za-z'-]+\b/g, (word) => {
     const key = word.toLowerCase();
+    if (STOP_WORDS.has(key)) return word;
     const preferred = NAME_VARIANTS[key];
     if (preferred && preferred !== word) {
       hit = true;
@@ -96,7 +103,7 @@ export function spellNamesRight(
     return word;
   });
 
-  // 3) Fuzzy match against context names + dictionary preferred spellings
+  // 3) Fuzzy match only for likely proper nouns (capitalized) against context/dictionary names
   const candidates = [
     ...contextNames,
     ...dictionary.map((d) => d.replacement || d.word),
@@ -104,14 +111,20 @@ export function spellNamesRight(
   ];
   const uniqueCandidates = [...new Set(candidates.filter(Boolean))];
 
-  next = next.replace(/\b[A-Za-z][A-Za-z'-]{2,}\b/g, (word) => {
+  next = next.replace(/\b[A-Z][a-z][A-Za-z'-]{1,}\b/g, (word) => {
     const lower = word.toLowerCase();
+    if (STOP_WORDS.has(lower)) return word;
     let best: string | null = null;
     let bestDist = 3;
     for (const candidate of uniqueCandidates) {
       const dist = levenshtein(lower, candidate.toLowerCase());
       const threshold = candidate.length <= 4 ? 1 : 2;
-      if (dist > 0 && dist <= threshold && dist < bestDist) {
+      if (
+        dist > 0 &&
+        dist <= threshold &&
+        dist < bestDist &&
+        Math.abs(candidate.length - word.length) <= 2
+      ) {
         best = candidate;
         bestDist = dist;
       }

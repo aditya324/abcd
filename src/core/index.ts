@@ -27,6 +27,8 @@ export type AssistantMessage = {
   raw?: string;
   createdAt: number;
   tags?: string[];
+  draft?: string | null;
+  targetApp?: import("../lib/storage").AppTarget | null;
 };
 
 export type AssistantIntent =

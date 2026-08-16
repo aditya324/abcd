@@ -151,14 +151,15 @@ export function useSpeechRecognition({
     }
   }, [lang]);
 
-  // Restart recognition when language or whisper mode changes while live
+  // Restart only when language changes while already listening
   useEffect(() => {
     if (!listening) return;
+    // Avoid thrashing on whisper toggle; only restart for language
     stop();
-    const timer = window.setTimeout(() => start(), 120);
+    const timer = window.setTimeout(() => start(), 150);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, whisperMode]);
+  }, [lang]);
 
   useEffect(() => {
     return () => {

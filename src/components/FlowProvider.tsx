@@ -35,6 +35,7 @@ type FlowContextValue = {
   setDocumentText: (app: AppTarget, text: string) => void;
   setDocumentRaw: (app: AppTarget, raw: string) => void;
   appendToActiveApp: (polished: string, raw: string) => void;
+  writeToApp: (app: AppTarget, text: string, mode?: "replace" | "append") => void;
   addDictionaryEntry: (
     word: string,
     replacement?: string,
@@ -125,6 +126,40 @@ export function FlowProvider({ children }: { children: ReactNode }) {
       };
     });
   }, []);
+
+  const writeToApp = useCallback(
+    (app: AppTarget, text: string, mode: "replace" | "append" = "replace") => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      setState((prev) => {
+        const current = prev.documents[app];
+        const nextText =
+          mode === "append" && current.text
+            ? `${current.text}\n\n${cleaned}`
+            : cleaned;
+        const nextStyle =
+          prev.settings.adaptStylePerApp && APP_META[app]
+            ? APP_META[app].defaultStyle
+            : prev.settings.style;
+        return {
+          ...prev,
+          activeApp: app,
+          settings: {
+            ...prev.settings,
+            style: nextStyle,
+            syntaxAware: app === "cursor" ? true : prev.settings.syntaxAware,
+          },
+          documents: {
+            ...prev.documents,
+            [app]: { text: nextText, raw: cleaned },
+          },
+          wordCount:
+            prev.wordCount + cleaned.split(/\s+/).filter(Boolean).length,
+        };
+      });
+    },
+    [],
+  );
 
   const addDictionaryEntry = useCallback(
     (word: string, replacement?: string, shared?: boolean, learned?: boolean) => {
@@ -257,6 +292,7 @@ export function FlowProvider({ children }: { children: ReactNode }) {
       setDocumentText,
       setDocumentRaw,
       appendToActiveApp,
+      writeToApp,
       addDictionaryEntry,
       learnNameCorrection,
       removeDictionaryEntry,
@@ -274,6 +310,7 @@ export function FlowProvider({ children }: { children: ReactNode }) {
       setDocumentText,
       setDocumentRaw,
       appendToActiveApp,
+      writeToApp,
       addDictionaryEntry,
       learnNameCorrection,
       removeDictionaryEntry,

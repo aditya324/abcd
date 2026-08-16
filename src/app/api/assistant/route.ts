@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   ASSISTANT_SYSTEM_PROMPT,
+  detectIntent,
   localAssistantReply,
   refineSpeech,
 } from "@/core";
-import type { DictionaryEntry, Snippet, WritingStyle } from "@/lib/storage";
+import type { AppTarget, DictionaryEntry, Snippet, WritingStyle } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -18,6 +19,84 @@ type AssistantRequest = {
   snippets?: Snippet[];
   whisperMode?: boolean;
 };
+
+type StructuredAssistant = {
+  message: string;
+  draft: string | null;
+  targetApp: AppTarget | null;
+};
+
+const APP_FROM_INTENT: Record<string, AppTarget | null> = {
+  email: "gmail",
+  write: "notion",
+  polish: "docs",
+  list: "notion",
+  summarize: "docs",
+  chat: null,
+  remind: null,
+  translate: null,
+  help: null,
+};
+
+function inferTargetApp(userText: string, intent: string): AppTarget | null {
+  const t = userText.toLowerCase();
+  if (/\b(gmail|email|e-mail|mail)\b/.test(t)) return "gmail";
+  if (/\b(whatsapp|message|text|chat|imessage|slack)\b/.test(t)) return "whatsapp";
+  if (/\b(google docs|docs|document)\b/.test(t)) return "docs";
+  if (/\b(notion|notes?|note)\b/.test(t)) return "notion";
+  if (/\b(cursor|code|function|variable)\b/.test(t)) return "cursor";
+  return APP_FROM_INTENT[intent] ?? null;
+}
+
+function extractDraftFromFreeText(text: string): string | null {
+  const fenced = text.match(/```(?:\w+)?\n([\s\S]*?)```/);
+  if (fenced?.[1]?.trim()) return fenced[1].trim();
+
+  const markers = [
+    /(?:here(?:'s| is) (?:a |the )?(?:draft|email|message|note)[:\s]*)([\s\S]+)/i,
+    /(?:subject:[^\n]*\n)([\s\S]+)/i,
+  ];
+  for (const marker of markers) {
+    const match = text.match(marker);
+    if (match?.[1] && match[1].trim().length > 40) {
+      return match[1]
+        .replace(/\n*(?:want it more|let me know|shall i).*$/i, "")
+        .trim();
+    }
+  }
+
+  // Multi-paragraph assistant writing often IS the draft
+  if (text.split("\n").length >= 3 && text.length > 80) {
+    return text
+      .replace(/^(sure[!., ]*|of course[!., ]*|here(?:'s| is)[^.!\n]*[.!:]\s*)/i, "")
+      .trim();
+  }
+  return null;
+}
+
+function buildLocalStructured(
+  message: string,
+  refinedText: string,
+): StructuredAssistant {
+  const intent = detectIntent(message);
+  const local = localAssistantReply(message, refinedText);
+  const targetApp = inferTargetApp(message, intent);
+
+  const writingIntents = new Set(["email", "write", "polish", "list", "summarize"]);
+  if (writingIntents.has(intent) && targetApp) {
+    return {
+      message: `Done — I drafted this into ${targetApp === "gmail" ? "Gmail" : targetApp}. Open the Dictate tab to edit or keep talking to refine it.`,
+      draft: refinedText,
+      targetApp,
+    };
+  }
+
+  return {
+    message: local.reply,
+    draft: null,
+    targetApp: null,
+  };
+}
 
 export async function POST(req: Request) {
   let body: AssistantRequest;
@@ -48,10 +127,11 @@ export async function POST(req: Request) {
   const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
 
   if (!apiKey) {
-    const local = localAssistantReply(message, refined.text);
+    const structured = buildLocalStructured(message, refined.text);
     return NextResponse.json({
-      reply: local.reply,
-      intent: local.intent,
+      reply: structured.message,
+      draft: structured.draft,
+      targetApp: structured.targetApp,
       polished: refined.text,
       tags: refined.tags,
       provider: "local",
@@ -69,15 +149,32 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         model,
         temperature: 0.4,
+        response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: ASSISTANT_SYSTEM_PROMPT },
+          {
+            role: "system",
+            content: `${ASSISTANT_SYSTEM_PROMPT}
+
+You MUST reply with JSON only:
+{
+  "message": "short reply to the user",
+  "draft": "full ready-to-use text to insert into an app, or null",
+  "targetApp": "gmail" | "notion" | "docs" | "whatsapp" | "cursor" | null
+}
+
+Rules:
+- If user asks to write/draft an email or mail → targetApp=gmail and put the full email body in draft.
+- Notion/notes → notion. Google Docs/document → docs. WhatsApp/message/text → whatsapp. Code → cursor.
+- draft must be clean, sendable text with no commentary.
+- message should say you placed it in that app when draft is set.`,
+          },
           ...history.map((turn) => ({
             role: turn.role,
             content: turn.content,
           })),
           {
             role: "user",
-            content: `Raw speech:\n${message}\n\nCleaned speech:\n${refined.text}\n\nRespond as Flow.`,
+            content: `Raw speech:\n${message}\n\nCleaned speech:\n${refined.text}`,
           },
         ],
       }),
@@ -85,10 +182,11 @@ export async function POST(req: Request) {
 
     if (!response.ok) {
       const errText = await response.text();
-      const local = localAssistantReply(message, refined.text);
+      const structured = buildLocalStructured(message, refined.text);
       return NextResponse.json({
-        reply: local.reply,
-        intent: local.intent,
+        reply: structured.message,
+        draft: structured.draft,
+        targetApp: structured.targetApp,
         polished: refined.text,
         tags: refined.tags,
         provider: "local-fallback",
@@ -99,22 +197,55 @@ export async function POST(req: Request) {
     const data = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const reply =
-      data.choices?.[0]?.message?.content?.trim() ||
-      localAssistantReply(message, refined.text).reply;
+    const content = data.choices?.[0]?.message?.content?.trim() || "";
+
+    let structured: StructuredAssistant | null = null;
+    try {
+      const parsed = JSON.parse(content) as Partial<StructuredAssistant>;
+      structured = {
+        message: parsed.message || "Done.",
+        draft: parsed.draft ?? null,
+        targetApp: (parsed.targetApp as AppTarget | null) ?? null,
+      };
+    } catch {
+      const intent = detectIntent(message);
+      structured = {
+        message: content || localAssistantReply(message, refined.text).reply,
+        draft: extractDraftFromFreeText(content),
+        targetApp: inferTargetApp(message, intent),
+      };
+    }
+
+    // If model forgot targetApp but user clearly wanted email, force gmail
+    if (structured.draft && !structured.targetApp) {
+      structured.targetApp = inferTargetApp(message, detectIntent(message));
+    }
+    if (!structured.draft && inferTargetApp(message, detectIntent(message))) {
+      // Writing request but empty draft — use cleaned speech as draft body seed
+      const intent = detectIntent(message);
+      if (["email", "write", "polish", "list"].includes(intent)) {
+        structured.draft = refined.text;
+        structured.targetApp =
+          structured.targetApp || inferTargetApp(message, intent);
+        structured.message = `I drafted this into ${structured.targetApp}. Check the Dictate tab.`;
+      }
+    }
 
     return NextResponse.json({
-      reply,
+      reply: structured.message,
+      draft: structured.draft,
+      targetApp: structured.targetApp,
       polished: refined.text,
       tags: refined.tags,
       provider: "openai",
       model,
     });
   } catch (error) {
-    const local = localAssistantReply(message, refined.text);
+    const structured = buildLocalStructured(message, refined.text);
     return NextResponse.json({
-      reply: local.reply,
-      intent: local.intent,
+      reply: structured.message,
+      draft: structured.draft,
+      targetApp: structured.targetApp,
       polished: refined.text,
       tags: refined.tags,
       provider: "local-fallback",

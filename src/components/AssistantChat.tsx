@@ -6,16 +6,33 @@ import { useFlow } from "./FlowProvider";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { refineSpeech } from "@/core";
 import { FLOW_LANGUAGES, LANGUAGE_COUNT } from "@/lib/languages";
+import { APP_META, type AppTarget } from "@/lib/storage";
 
 const QUICK_PROMPTS = [
-  "What can you do?",
-  "Draft an email about a project delay",
-  "Remind me to call Aditya tomorrow",
+  "Write me an email about the project delay",
+  "Draft a Notion note for today’s standup",
+  "Write a WhatsApp message saying I’ll be late",
   "Polish: um we should ship on Friday",
 ];
 
+const INSERT_APPS: AppTarget[] = [
+  "gmail",
+  "notion",
+  "docs",
+  "whatsapp",
+  "cursor",
+];
+
 export function AssistantChat() {
-  const { messages, busy, provider, sendText, clearChat } = useAssistant();
+  const {
+    messages,
+    busy,
+    provider,
+    lastError,
+    sendText,
+    clearChat,
+    insertDraftIntoApp,
+  } = useAssistant();
   const { settings, updateSettings, dictionary, snippets, learnNameCorrection } =
     useFlow();
   const [input, setInput] = useState("");
@@ -71,7 +88,7 @@ export function AssistantChat() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-1">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-2 pt-1">
         <div>
           <p className="font-body text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-vast/45">
             Personal assistant
@@ -99,7 +116,7 @@ export function AssistantChat() {
             className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[88%] rounded-3xl px-4 py-3 font-body text-[0.95rem] leading-relaxed ${
+              className={`max-w-[92%] rounded-3xl px-4 py-3 font-body text-[0.95rem] leading-relaxed ${
                 message.role === "user"
                   ? "rounded-br-md bg-vast text-lumen"
                   : "rounded-bl-md border border-vast/10 bg-lumen/90 text-vast shadow-sm"
@@ -109,22 +126,55 @@ export function AssistantChat() {
               {message.raw && message.raw !== message.content && (
                 <p className="mt-2 text-xs opacity-60 line-through">{message.raw}</p>
               )}
-              {message.tags && message.tags.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {message.tags.slice(0, 4).map((tag) => (
-                    <span
-                      key={tag}
-                      className={`rounded-md px-1.5 py-0.5 text-[0.65rem] font-semibold ${
-                        message.role === "user"
-                          ? "bg-lumen/15 text-lumen/80"
-                          : "bg-vast/5 text-vast/55"
-                      }`}
-                    >
-                      {tag}
-                    </span>
-                  ))}
+              {message.draft && (
+                <div className="mt-3 rounded-2xl border border-vast/10 bg-dawn/30 p-3">
+                  <p className="mb-1 font-body text-[0.65rem] font-bold uppercase tracking-wide text-vast/50">
+                    Draft
+                    {message.targetApp
+                      ? ` → ${APP_META[message.targetApp].label}`
+                      : ""}
+                  </p>
+                  <p className="whitespace-pre-wrap text-sm">{message.draft}</p>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {INSERT_APPS.map((app) => (
+                      <button
+                        key={app}
+                        type="button"
+                        onClick={() =>
+                          insertDraftIntoApp(message.draft || "", app)
+                        }
+                        className={`rounded-full border px-2.5 py-1 font-body text-[0.65rem] font-bold ${
+                          message.targetApp === app
+                            ? "border-vast bg-glow"
+                            : "border-vast/20 bg-lumen"
+                        }`}
+                      >
+                        {APP_META[app].label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
+              {message.role === "assistant" &&
+                !message.draft &&
+                message.id !== "welcome" &&
+                message.content.length > 60 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <span className="w-full font-body text-[0.65rem] font-semibold text-vast/45">
+                      Insert reply into app:
+                    </span>
+                    {INSERT_APPS.map((app) => (
+                      <button
+                        key={app}
+                        type="button"
+                        onClick={() => insertDraftIntoApp(message.content, app)}
+                        className="rounded-full border border-vast/20 bg-lumen px-2.5 py-1 font-body text-[0.65rem] font-bold"
+                      >
+                        {APP_META[app].label}
+                      </button>
+                    ))}
+                  </div>
+                )}
             </div>
           </div>
         ))}
@@ -132,14 +182,14 @@ export function AssistantChat() {
         {(busy || interim) && (
           <div className="flex justify-start">
             <div className="rounded-3xl rounded-bl-md border border-vast/10 bg-dawn/50 px-4 py-3 font-body text-sm text-vast/70">
-              {interim ? `Hearing: ${interim}` : "Thinking…"}
+              {interim ? `Hearing: ${interim}` : "Writing into your apps…"}
             </div>
           </div>
         )}
         <div ref={bottomRef} />
       </div>
 
-      <div className="border-t border-vast/10 bg-lumen/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+      <div className="shrink-0 border-t border-vast/10 bg-lumen/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
         <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
           {QUICK_PROMPTS.map((prompt) => (
             <button
@@ -186,7 +236,7 @@ export function AssistantChat() {
               rows={1}
               placeholder={
                 supported
-                  ? "Ask Flow or tap the mic…"
+                  ? "Ask Flow to write an email…"
                   : "Type to Flow (mic needs Chrome)…"
               }
               className="max-h-28 w-full resize-none bg-transparent font-body text-sm outline-none placeholder:text-vast/40"
@@ -196,6 +246,7 @@ export function AssistantChat() {
                 value={settings.language}
                 onChange={(e) => updateSettings({ language: e.target.value })}
                 className="max-w-[8rem] bg-transparent font-body text-[0.65rem] text-vast/55 outline-none"
+                suppressHydrationWarning
               >
                 {FLOW_LANGUAGES.slice(0, 40).map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -233,8 +284,10 @@ export function AssistantChat() {
             GO
           </button>
         </form>
-        {error && (
-          <p className="mt-2 px-1 font-body text-xs text-pulse">{error}</p>
+        {(error || lastError) && (
+          <p className="mt-2 px-1 font-body text-xs text-pulse">
+            {error || lastError}
+          </p>
         )}
       </div>
     </div>
