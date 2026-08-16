@@ -1,25 +1,13 @@
-# Wispr Flow Clone
+# Flow — Personal Voice Assistant
 
-A product clone of [Wispr Flow](https://wisprflow.ai/features): voice dictation that cleans up speech as you talk — across apps.
+Mobile-first personal assistant with Wispr-style voice cleanup.
+Shared core in `src/core` is ready to move into React Native / Expo later.
 
-## Features
+## Tabs
 
-### Speak
-- **Speak into any app** — Notion, Gmail, Google Docs, WhatsApp, Cursor (each keeps its own text field)
-- **Spells names right** — dictionary + context + fuzzy matching (e.g. Cheyene → Cheyenne)
-- **100+ languages** — language picker in the Flow bar
-- **Whisper** — quiet-space mode with softer listening + cleanup
-
-### Refine (edits while you speak)
-- Backtrack: “Let’s meet at 2… actually 3”
-- Remove fillers: um / uh / pauses
-- Numbered lists: “1. Apples 2. Bananas…”
-- Auto punctuation + spoken marks: “comma”, “question mark”, “new line”
-
-### Personalize
-- Dictionary, snippets, writing styles
-- Auto-learns name corrections
-- Adapts tone per app (formal email → casual chat)
+1. **Assistant** — talk/chat with Flow (voice or text)
+2. **Dictate** — write into Notion / Gmail / Docs / WhatsApp / Cursor
+3. **Memory** — dictionary, snippets, reminders, notes on-device
 
 ## Run
 
@@ -28,12 +16,26 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000
+Open http://localhost:3000 (phone-sized UI; works as PWA).
 
-1. Click a feature chip (Backtrack, Names, Lists…) or use the mic
-2. Switch apps — Flow keeps typing in the active field
-3. Toggle **Whisper** / language in the Flow bar (`⌘/Ctrl + Shift + Space`)
+### Optional AI
 
-## Note
+Copy `.env.example` → `.env.local` and set:
 
-This is a browser clone. True OS-wide injection into real desktop apps needs a native shell (Electron/Tauri).
+```
+OPENAI_API_KEY=sk-...
+```
+
+Without a key, Flow still works with on-device cleanup + local assistant replies.
+
+## Mobile migration path
+
+| Keep as-is | Replace on native |
+|---|---|
+| `src/core/*` refine, intents, prompts | — |
+| Storage shapes / dictionary / snippets | AsyncStorage / SecureStore |
+| `/api/assistant` contract | Same API or Edge Function |
+| Web Speech hooks | Native speech / Whisper |
+| `MobileShell` tabs | React Navigation screens |
+
+Suggested next step: wrap with Capacitor or rebuild UI in Expo using `src/core`.

@@ -89,7 +89,7 @@ function DictionaryPanel() {
                 {entry.word}
                 {entry.replacement ? ` → ${entry.replacement}` : ""}
               </p>
-                  <div className="mt-0.5 flex flex-wrap gap-2">
+              <div className="mt-0.5 flex flex-wrap gap-2">
                 {entry.shared && (
                   <p className="font-body text-xs text-fathom">Shared with team</p>
                 )}

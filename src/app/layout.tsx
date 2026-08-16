@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { EB_Garamond, Figtree } from "next/font/google";
 import "./globals.css";
 
@@ -17,12 +17,28 @@ const figtree = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "Wispr Flow Clone — Voice Dictation",
+  title: "Flow — Personal Voice Assistant",
   description:
-    "A Wispr Flow-style voice-to-text app: speak, refine, personalize, collaborate, and build.",
+    "Talk to Flow: write, edit, remember, and dictate into any app. Built for mobile next.",
+  applicationName: "Flow",
+  appleWebApp: {
+    capable: true,
+    title: "Flow",
+    statusBarStyle: "default",
+  },
   icons: {
     icon: "/assets/favicon.png",
+    apple: "/assets/favicon.png",
   },
+  manifest: "/manifest.webmanifest",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffeb",
 };
 
 export default function RootLayout({
@@ -32,7 +48,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${ebGaramond.variable} ${figtree.variable} antialiased`}>
+      <body
+        className={`${ebGaramond.variable} ${figtree.variable} min-h-[100dvh] bg-lumen antialiased`}
+      >
         {children}
       </body>
     </html>

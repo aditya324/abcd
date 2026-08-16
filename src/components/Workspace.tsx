@@ -229,7 +229,7 @@ function AppChrome({
 
   return (
     <div
-      className={`relative mx-5 mb-28 flex min-h-[28rem] flex-1 flex-col overflow-hidden rounded-[2rem] border-2 border-vast shadow-[10px_10px_0_rgba(26,26,26,0.08)] md:mx-8 ${shellClass}`}
+      className={`relative mx-3 mb-4 flex min-h-[22rem] flex-1 flex-col overflow-hidden rounded-[1.75rem] border-2 border-vast shadow-[8px_8px_0_rgba(26,26,26,0.08)] md:mx-5 ${shellClass}`}
     >
       <div
         className={`flex items-center justify-between border-b px-5 py-3 ${
