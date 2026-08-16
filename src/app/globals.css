@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --lumen: #ffffeb;
+  --lumen-dark: #e4e4d0;
+  --vast: #1a1a1a;
+  --dawn: #f0d7ff;
+  --fathom: #034f46;
+  --glow: #ffa946;
+  --flare: #ff6c4c;
+  --pulse: #7f1c34;
+  --signal: #ffbcf2;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  color: var(--vast);
+  background: var(--lumen);
+  font-family: var(--font-figtree), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--dawn);
+  color: var(--vast);
+}
+
+@layer components {
+  .heading-display {
+    font-family: var(--font-eb-garamond), Georgia, serif;
+    font-weight: 400;
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+  }
+
+  .section-shell {
+    @apply mx-auto w-full max-w-container px-5 md:px-10;
+  }
+
+  .eyebrow {
+    @apply font-body text-sm font-semibold uppercase tracking-[0.08em];
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-lg border-2 border-vast bg-dawn px-6 py-4 text-base font-semibold leading-none text-vast transition-transform duration-200 hover:scale-[0.98];
+  }
+
+  .btn-dark {
+    @apply inline-flex items-center justify-center rounded-lg border-2 border-vast bg-vast px-6 py-4 text-base font-semibold leading-none text-lumen transition-transform duration-200 hover:scale-[0.98];
+  }
+
+  .btn-fathom {
+    @apply inline-flex items-center justify-center rounded-lg border-2 border-fathom bg-fathom px-6 py-4 text-base font-semibold leading-none text-lumen transition-transform duration-200 hover:scale-[0.98];
+  }
+
+  .btn-outline-light {
+    @apply inline-flex items-center justify-center rounded-lg border-2 border-lumen bg-transparent px-6 py-4 text-base font-semibold leading-none text-lumen transition-transform duration-200 hover:scale-[0.98];
+  }
+}
