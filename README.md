@@ -1,19 +1,28 @@
-# Wispr Flow Features
+# Wispr Flow Clone
 
-Recreation of the [Wispr Flow features page](https://wisprflow.ai/features).
+A product clone of [Wispr Flow](https://wisprflow.ai/features): voice dictation that cleans up speech as you talk.
 
-## Develop
+## Features (from Wispr’s feature set)
+
+- **Speak** — mic dictation into Notes / Email / Chat / Code targets (Chrome Web Speech API)
+- **Refine** — remove fillers, backtrack corrections, numbered lists, auto punctuation
+- **Personalize** — dictionary, snippets, writing styles (stored locally)
+- **Collaborate** — shared dictionary/snippets + usage dashboard panel
+- **Build** — syntax-aware cleanup for code (camelCase, `@file.ts` tagging)
+
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000/features](http://localhost:3000/features).
+Open http://localhost:3000
 
-## Stack
+1. Click the mic in the Flow bar (or press `⌘/Ctrl + Shift + Space`)
+2. Or click **Try demo speech** to see refine without a mic
+3. Open Dictionary / Snippets / Styles / Team from the Flow bar
 
-- Next.js App Router
-- TypeScript
-- Tailwind CSS
-- EB Garamond + Figtree
+## Note
+
+This is a browser clone for demo/learning. System-wide injection into other desktop apps requires a native app (Electron/Tauri), which this scaffold is ready to grow into.

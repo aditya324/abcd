@@ -17,9 +17,9 @@ const figtree = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "Features | Wispr Flow",
+  title: "Wispr Flow Clone — Voice Dictation",
   description:
-    "Voice-to-text that turns your thoughts into clear, polished text in any app or website.",
+    "A Wispr Flow-style voice-to-text app: speak, refine, personalize, collaborate, and build.",
   icons: {
     icon: "/assets/favicon.png",
   },
