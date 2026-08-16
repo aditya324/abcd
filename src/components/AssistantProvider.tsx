@@ -45,7 +45,7 @@ function welcomeMessages(): AssistantMessage[] {
       id: "welcome",
       role: "assistant",
       content:
-        "Hi — I’m Flow.\n1) Speak or type what you need\n2) I’ll clean it up\n3) Tap Email, Notes, Message, or Doc to save it",
+        "Hi — I’m Flow.\n1) Speak or type what you need\n2) I’ll clean it up\n3) Tap Open Gmail / Notion / Docs / WhatsApp — we’ll open the real app with your draft",
       createdAt: 0,
     },
   ];

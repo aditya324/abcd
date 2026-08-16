@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { refineSpeech } from "@/core";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { openInRealApp } from "@/lib/openExternal";
 import { APP_META, type AppTarget } from "@/lib/storage";
 import { useAssistant } from "./AssistantProvider";
 import { useFlow } from "./FlowProvider";
 import { SidePanel, type PanelId } from "./SidePanel";
 
 const DESTINATIONS: Array<{ app: AppTarget; label: string; blurb: string }> = [
-  { app: "gmail", label: "Email", blurb: "Gmail" },
-  { app: "notion", label: "Notes", blurb: "Notion" },
-  { app: "docs", label: "Doc", blurb: "Google Docs" },
-  { app: "whatsapp", label: "Message", blurb: "WhatsApp" },
+  { app: "gmail", label: "Open Gmail", blurb: "Prefills a new email" },
+  { app: "notion", label: "Open Notion", blurb: "New page · paste draft" },
+  { app: "docs", label: "Open Docs", blurb: "New doc · paste draft" },
+  { app: "whatsapp", label: "Open WhatsApp", blurb: "Prefills the message" },
 ];
 
 const STARTERS = [
@@ -101,6 +102,14 @@ export function SimpleApp() {
     insertDraftIntoApp(text, app);
     setSavedFlash(`Saved to ${APP_META[app].label}`);
     window.setTimeout(() => setSavedFlash(null), 2500);
+  }
+
+  async function openDraft(app: AppTarget, text: string) {
+    // Keep a local copy in Saved, then open the real app
+    insertDraftIntoApp(text, app);
+    const result = await openInRealApp(app, text);
+    setSavedFlash(result.hint);
+    window.setTimeout(() => setSavedFlash(null), 4500);
   }
 
   const visibleMessages = messages.filter((m) => m.id !== "welcome" || !hasStarted);
@@ -211,7 +220,11 @@ export function SimpleApp() {
       {latestDraft?.draft && (
         <section className="relative z-10 mx-4 mb-3 shrink-0 rounded-[1.75rem] border-2 border-vast bg-white p-4 shadow-[0_12px_40px_rgba(26,26,26,0.08)]">
           <p className="font-body text-xs font-bold uppercase tracking-wide text-vast/45">
-            Step 3 · Pick where to put it
+            Step 3 · Open the real app
+          </p>
+          <p className="mt-1 font-body text-xs text-vast/50">
+            Gmail & WhatsApp get the text filled in. Notion & Docs open a new
+            page — draft is copied, just paste (⌘/Ctrl + V).
           </p>
           <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap font-body text-sm leading-relaxed text-vast/85">
             {latestDraft.draft}
@@ -221,7 +234,7 @@ export function SimpleApp() {
               <button
                 key={dest.app}
                 type="button"
-                onClick={() => saveDraft(dest.app, latestDraft.draft || "")}
+                onClick={() => void openDraft(dest.app, latestDraft.draft || "")}
                 className={`rounded-2xl border-2 px-3 py-3 text-left transition ${
                   latestDraft.targetApp === dest.app
                     ? "border-vast bg-glow"
@@ -235,6 +248,17 @@ export function SimpleApp() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(latestDraft.draft || "");
+              setSavedFlash("Draft copied — paste anywhere");
+              window.setTimeout(() => setSavedFlash(null), 2500);
+            }}
+            className="mt-2 w-full rounded-2xl border border-vast/15 py-2.5 font-body text-xs font-semibold text-vast/70"
+          >
+            Copy only
+          </button>
         </section>
       )}
 
@@ -320,8 +344,8 @@ function EmptyState({
       <ol className="space-y-4">
         {[
           { n: "1", t: "Speak", d: "Tell Flow what to write" },
-          { n: "2", t: "Flow cleans it", d: "No ums, ready to send" },
-          { n: "3", t: "Pick a place", d: "Email, Notes, Message, or Doc" },
+          { n: "2", t: "Flow cleans it", d: "You get a ready draft" },
+          { n: "3", t: "Open the app", d: "Gmail, Notion, Docs, or WhatsApp" },
         ].map((step) => (
           <li key={step.n} className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-dawn font-display text-xl">
@@ -383,7 +407,7 @@ function SavedSheet({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8">
         {items.length === 0 ? (
           <p className="font-body text-sm text-vast/55">
-            Nothing saved yet. Speak, then tap Email / Notes / Message / Doc.
+            Nothing saved yet. Speak, then tap Open Gmail / Notion / Docs.
           </p>
         ) : (
           <ul className="space-y-3">

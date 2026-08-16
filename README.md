@@ -1,14 +1,16 @@
 # Flow
 
-Simple voice assistant: **Talk → Flow writes → Pick where to save it.**
+Simple voice assistant: **Talk → Flow writes → Open the real app.**
 
 ## How it works
 
 1. Tap **Speak** (or type)
-2. Flow cleans up your words
-3. Tap **Email / Notes / Message / Doc** to save the draft
+2. Flow cleans up your words into a draft
+3. Tap **Open Gmail / Notion / Docs / WhatsApp**
+   - **Gmail** & **WhatsApp**: opens with text filled in
+   - **Notion** & **Google Docs**: opens a new page/doc; draft is copied — paste with ⌘/Ctrl + V
 
-That’s it. Settings and Saved writing are in the header.
+> Browsers can’t type into other apps the way a desktop Wispr app can. Opening + prefilling/clipboard is the web way. Full “type anywhere” comes with the native mobile/desktop app.
 
 ## Run
 
